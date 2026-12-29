@@ -2,7 +2,8 @@
 
 Zero-dependency **Python `>=3.11`** OpenTelemetry-compatible **Agent Trace Visualizer & Diagnostics Engine** + stdio MCP server.
 
-**Live Static Waterfall Preview:** [https://cj-dev-code.github.io/agent-tracer/](https://cj-dev-code.github.io/agent-tracer/)
+**Live Static Waterfall Preview (Real `τ-bench retail` Live-LLM Traces):** [https://cj-dev-code.github.io/agent-tracer/](https://cj-dev-code.github.io/agent-tracer/)
+*(Includes real paired `gemini-3.5-flash-lite` `TASKS_TEST[1]` Baseline failure vs. Guarded `auth_gate` recovery spans in `data/tau_bench_retail_traces.jsonl`.)*
 
 > **Positioning Note:** `agent-tracer` is an **offline / CI OTel JSONL diagnostics and waterfall generator**, not a live OTLP collector daemon replacement. Export traces from CI or production logs as JSONL and inspect critical-path latency, retry storms, and token attribution locally or in GitHub Actions.
 
