@@ -1,0 +1,111 @@
+"""Zero-dependency OpenTelemetry-compatible Agent Trace Visualizer & Diagnostics Engine."""
+
+from agent_tracer.analyzer import (
+    CriticalPathResult,
+    KindAttribution,
+    StepAttribution,
+    TraceAnalysis,
+    analyze_trace,
+    classify_failure,
+    summarize_session_costs,
+)
+from agent_tracer.anomalies import (
+    Anomaly,
+    AnomalyThresholds,
+    detect_anomalies,
+    summarize_anomalies,
+)
+from agent_tracer.circuit_breaker import (
+    BreakerState,
+    CircuitBreakerPolicy,
+    CircuitBreakerReport,
+    CircuitBreakerStateMachine,
+    RunawayFinding,
+    StateTransition,
+    analyze_trace_runaway,
+)
+from agent_tracer.integrity import (
+    GENESIS_HASH,
+    PREV_HASH_ATTR,
+    SEQ_ATTR,
+    SPAN_HASH_ATTR,
+    ChainVerificationResult,
+    chain_spans,
+    compute_span_hash,
+    verify_span_chain,
+)
+from agent_tracer.quota_efficiency import (
+    BatchingRecommendation,
+    ParallelWaveSummary,
+    QuotaEfficiencyReport,
+    compute_gini_coefficient,
+    extract_cache_creation_tokens,
+    extract_cached_prompt_tokens,
+    profile_quota_efficiency,
+)
+from agent_tracer.samples import get_sample_jsonl, get_sample_names, get_sample_spans
+from agent_tracer.schema import (
+    VALID_KINDS,
+    VALID_STATUSES,
+    Span,
+    Trace,
+    load_spans_from_file,
+    load_spans_from_jsonl,
+    parse_span,
+    parse_timestamp_ms,
+    spans_to_jsonl,
+)
+from agent_tracer.waterfall import render_waterfall_html, write_waterfall_html
+
+__version__ = "1.0.0"
+
+__all__ = [
+    "Anomaly",
+    "AnomalyThresholds",
+    "BatchingRecommendation",
+    "BreakerState",
+    "ChainVerificationResult",
+    "CircuitBreakerPolicy",
+    "CircuitBreakerReport",
+    "CircuitBreakerStateMachine",
+    "CriticalPathResult",
+    "GENESIS_HASH",
+    "KindAttribution",
+    "PREV_HASH_ATTR",
+    "ParallelWaveSummary",
+    "QuotaEfficiencyReport",
+    "RunawayFinding",
+    "SEQ_ATTR",
+    "SPAN_HASH_ATTR",
+    "Span",
+    "StateTransition",
+    "StepAttribution",
+    "Trace",
+    "TraceAnalysis",
+    "VALID_KINDS",
+    "VALID_STATUSES",
+    "__version__",
+    "analyze_trace",
+    "analyze_trace_runaway",
+    "chain_spans",
+    "classify_failure",
+    "compute_gini_coefficient",
+    "compute_span_hash",
+    "detect_anomalies",
+    "extract_cache_creation_tokens",
+    "extract_cached_prompt_tokens",
+    "get_sample_jsonl",
+    "get_sample_names",
+    "get_sample_spans",
+    "load_spans_from_file",
+    "load_spans_from_jsonl",
+    "parse_span",
+    "parse_timestamp_ms",
+    "profile_quota_efficiency",
+    "render_waterfall_html",
+    "spans_to_jsonl",
+    "summarize_anomalies",
+    "summarize_session_costs",
+    "verify_span_chain",
+    "write_waterfall_html",
+]

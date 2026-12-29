@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-tracer"
+version = "1.0.0"
+description = "Zero-dependency OpenTelemetry-compatible Agent Trace Visualizer, Diagnostics Engine, and stdio MCP server."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+agent-tracer = "agent_tracer.cli:main"
+agent-tracer-mcp = "agent_tracer.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

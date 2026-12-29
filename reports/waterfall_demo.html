@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-jTwr8TL1qk75DC2atRiHTRi9soji3vL7dZG+n58TMXM='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'" />
+<title>Agent Trace Demo (loop_storm)</title>
+<style>
+  :root {
+    --bg: #FFFCF0;
+    --panel: #F6F4EA;
+    --panel-alt: #EDE9DA;
+    --border: #D6D0BE;
+    --text: #1A1A18;
+    --muted: #5C584D;
+    --llm: #1D4ED8;
+    --tool: #15803D;
+    --subagent: #6D28D9;
+    --retrieval: #BE185D;
+    --error: #B91C1C;
+    --crit: #B45309;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 20px;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px; line-height: 1.45;
+    overflow-x: hidden;
+  }
+  h1, h2, h3 { margin: 0 0 10px 0; font-weight: 600; }
+  .header {
+    display: flex; flex-wrap: wrap; justify-content: space-between;
+    align-items: center; gap: 12px; margin-bottom: 18px;
+  }
+  .trace-id { color: var(--muted); font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
+  .kpis {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px; margin-bottom: 18px;
+  }
+  .kpi {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 14px; min-width: 0;
+  }
+  .kpi .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .kpi .val { font-size: 20px; font-weight: 700; margin-top: 4px; }
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 14px; margin-bottom: 16px;
+  }
+  .btn {
+    background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 14px; min-height: 44px; cursor: pointer; font-size: 12px;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .btn.active { border-color: var(--llm); background: var(--llm); color: #FFFCF0; font-weight: 600; }
+  input[type="search"] {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 12px; min-height: 44px;
+    min-width: 220px; flex: 1 1 220px; max-width: 100%;
+  }
+  .layout {
+    display: grid; grid-template-columns: 1fr 340px; gap: 16px;
+  }
+  @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; overflow: hidden; min-width: 0;
+  }
+  .wf-scroll { width: 100%; overflow-x: auto; }
+  .wf-head, .wf-row {
+    display: grid; grid-template-columns: 240px 1fr 84px 76px;
+    align-items: center; gap: 10px; padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    min-width: 560px;
+  }
+  .wf-head {
+    background: var(--panel-alt); font-size: 11px; text-transform: uppercase;
+    color: var(--text); font-weight: 600; letter-spacing: 0.04em;
+  }
+  .wf-row { cursor: pointer; transition: background 0.12s; min-height: 44px; }
+  .wf-row:hover, .wf-row.selected { background: var(--panel-alt); }
+  .name-cell {
+    display: flex; align-items: center; gap: 6px; overflow: hidden;
+    white-space: nowrap; text-overflow: ellipsis;
+  }
+  .badge {
+    font-size: 10px; padding: 1px 6px; border-radius: 999px;
+    font-weight: 600; text-transform: uppercase; flex-shrink: 0;
+  }
+  .kind-llm { background: rgba(29,78,216,0.12); color: var(--llm); }
+  .kind-tool { background: rgba(21,128,61,0.12); color: var(--tool); }
+  .kind-subagent { background: rgba(109,40,217,0.12); color: var(--subagent); }
+  .kind-retrieval { background: rgba(190,24,93,0.12); color: var(--retrieval); }
+  .bar-track {
+    position: relative; height: 20px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 4px; overflow: hidden;
+  }
+  .bar {
+    position: absolute; top: 2px; height: 14px; border-radius: 3px;
+    min-width: 3px;
+  }
+  .bar.llm { background: var(--llm); }
+  .bar.tool { background: var(--tool); }
+  .bar.subagent { background: var(--subagent); }
+  .bar.retrieval { background: var(--retrieval); }
+  .bar.error { background: var(--error); }
+  .bar.crit { outline: 2px solid var(--crit); }
+  .num { text-align: right; font-family: ui-monospace, monospace; font-size: 12px; }
+  .sidebar { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .pad { padding: 14px; }
+  .kv { display: grid; grid-template-columns: 115px 1fr; gap: 6px 10px; font-size: 12px; }
+  .kv .k { color: var(--muted); }
+  .kv .v { font-family: ui-monospace, monospace; word-break: break-word; }
+  .anom-item {
+    background: var(--bg); border: 1px solid var(--border); border-left: 3px solid var(--error);
+    padding: 8px 10px; border-radius: 6px; margin-bottom: 8px; font-size: 12px;
+  }
+  .anom-item.medium { border-left-color: var(--crit); }
+  pre {
+    background: var(--bg); border: 1px solid var(--border); padding: 8px; border-radius: 6px;
+    overflow-x: auto; font-size: 11px; margin: 8px 0 0 0;
+  }
+  @media (max-width: 480px) {
+    html, body { padding: 12px; }
+    input[type="search"] { min-width: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1>Agent Trace Demo (loop_storm)</h1>
+      <div class="trace-id" id="traceMeta"></div>
+    </div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <div class="controls">
+    <button class="btn active" data-kind="all">All Kinds</button>
+    <button class="btn" data-kind="llm">LLM</button>
+    <button class="btn" data-kind="tool">Tool</button>
+    <button class="btn" data-kind="subagent">Subagent</button>
+    <button class="btn" data-kind="retrieval">Retrieval</button>
+    <button class="btn" id="errToggle">Errors Only</button>
+    <button class="btn" id="critToggle">Critical Path Only</button>
+    <input type="search" id="searchBox" aria-label="Filter spans" placeholder="Filter by span name or agent... (press /)" />
+  </div>
+  <div class="layout">
+    <div class="card">
+      <div class="wf-scroll">
+        <div class="wf-head">
+          <div>Span</div><div>Timeline</div><div class="num">Duration</div><div class="num">Cost</div>
+        </div>
+        <div id="wfRows"></div>
+      </div>
+    </div>
+    <div class="sidebar">
+      <div class="card pad">
+        <h3>Span Inspector</h3>
+        <div id="inspector" style="color: var(--muted); font-size: 12px;">Click a span row to inspect attributes, tokens, and errors.</div>
+      </div>
+      <div class="card pad">
+        <h3>Anomalies &amp; Taxonomy</h3>
+        <div id="anomaliesPanel"></div>
+      </div>
+    </div>
+  </div>
+<script>
+const DATA = {"analysis": {"trace_id": "trace-loop-storm-002", "span_count": 13, "root_span_ids": ["ls-root"], "orphan_span_ids": [], "total_wall_time_ms": 8900.0, "critical_path": {"total_wall_time_ms": 8900.0, "critical_path_ms": 8900.0, "critical_path_span_ids": ["ls-root", "ls-llm-spike", "ls-llm-2", "ls-retry-4", "ls-retry-3", "ls-retry-2", "ls-retry-1", "ls-loop-5", "ls-loop-4", "ls-loop-3", "ls-loop-2", "ls-loop-1", "ls-llm-1"], "critical_path_ratio": 1.0}, "total_prompt_tokens": 22450, "total_completion_tokens": 1310, "total_tokens": 23760, "total_cost_usd": 0.064, "error_count": 5, "error_rate": 0.3846, "failure_taxonomy": {"rate_limit": 5}, "by_kind": {"llm": {"kind": "llm", "span_count": 3, "total_duration_ms": 3640.0, "avg_duration_ms": 1213.333, "prompt_tokens": 22450, "completion_tokens": 1310, "total_tokens": 23760, "cost_usd": 0.064, "error_count": 0}, "retrieval": {"kind": "retrieval", "span_count": 0, "total_duration_ms": 0.0, "avg_duration_ms": 0.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "error_count": 0}, "subagent": {"kind": "subagent", "span_count": 1, "total_duration_ms": 8900.0, "avg_duration_ms": 8900.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "error_count": 1}, "tool": {"kind": "tool", "span_count": 9, "total_duration_ms": 3940.0, "avg_duration_ms": 437.778, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "error_count": 4}}, "by_agent": {"research_agent": {"agent_id": "research_agent", "span_count": 13, "total_duration_ms": 16480.0, "prompt_tokens": 22450, "completion_tokens": 1310, "total_tokens": 23760, "cost_usd": 0.064, "error_count": 5}}, "steps": [{"span_id": "ls-root", "parent_span_id": null, "name": "research_agent.run", "kind": "subagent", "agent_id": "research_agent", "duration_ms": 8900.0, "self_time_ms": 1320.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "rate_limit", "is_critical_path": true}, {"span_id": "ls-llm-1", "parent_span_id": "ls-root", "name": "planner.chat", "kind": "llm", "agent_id": "research_agent", "duration_ms": 470.0, "self_time_ms": 470.0, "prompt_tokens": 1400, "completion_tokens": 180, "total_tokens": 1580, "cost_usd": 0.0044, "status": "ok", "failure_category": null, "is_critical_path": true}, {"span_id": "ls-loop-1", "parent_span_id": "ls-root", "name": "fetch_docs", "kind": "tool", "agent_id": "research_agent", "duration_ms": 380.0, "self_time_ms": 380.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "ok", "failure_category": null, "is_critical_path": true}, {"span_id": "ls-loop-2", "parent_span_id": "ls-root", "name": "fetch_docs", "kind": "tool", "agent_id": "research_agent", "duration_ms": 380.0, "self_time_ms": 380.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "ok", "failure_category": null, "is_critical_path": true}, {"span_id": "ls-loop-3", "parent_span_id": "ls-root", "name": "fetch_docs", "kind": "tool", "agent_id": "research_agent", "duration_ms": 380.0, "self_time_ms": 380.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "ok", "failure_category": null, "is_critical_path": true}, {"span_id": "ls-loop-4", "parent_span_id": "ls-root", "name": "fetch_docs", "kind": "tool", "agent_id": "research_agent", "duration_ms": 380.0, "self_time_ms": 380.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "ok", "failure_category": null, "is_critical_path": true}, {"span_id": "ls-loop-5", "parent_span_id": "ls-root", "name": "fetch_docs", "kind": "tool", "agent_id": "research_agent", "duration_ms": 380.0, "self_time_ms": 380.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "ok", "failure_category": null, "is_critical_path": true}, {"span_id": "ls-retry-1", "parent_span_id": "ls-root", "name": "external_api_call", "kind": "tool", "agent_id": "research_agent", "duration_ms": 510.0, "self_time_ms": 510.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "rate_limit", "is_critical_path": true}, {"span_id": "ls-retry-2", "parent_span_id": "ls-root", "name": "external_api_call", "kind": "tool", "agent_id": "research_agent", "duration_ms": 510.0, "self_time_ms": 510.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "rate_limit", "is_critical_path": true}, {"span_id": "ls-retry-3", "parent_span_id": "ls-root", "name": "external_api_call", "kind": "tool", "agent_id": "research_agent", "duration_ms": 510.0, "self_time_ms": 510.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "rate_limit", "is_critical_path": true}, {"span_id": "ls-retry-4", "parent_span_id": "ls-root", "name": "external_api_call", "kind": "tool", "agent_id": "research_agent", "duration_ms": 510.0, "self_time_ms": 510.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "rate_limit", "is_critical_path": true}, {"span_id": "ls-llm-2", "parent_span_id": "ls-root", "name": "planner.chat", "kind": "llm", "agent_id": "research_agent", "duration_ms": 650.0, "self_time_ms": 650.0, "prompt_tokens": 1850, "completion_tokens": 210, "total_tokens": 2060, "cost_usd": 0.0056, "status": "ok", "failure_category": null, "is_critical_path": true}, {"span_id": "ls-llm-spike", "parent_span_id": "ls-root", "name": "planner.chat", "kind": "llm", "agent_id": "research_agent", "duration_ms": 2520.0, "self_time_ms": 2520.0, "prompt_tokens": 19200, "completion_tokens": 920, "total_tokens": 20120, "cost_usd": 0.054, "status": "ok", "failure_category": null, "is_critical_path": true}]}, "anomalies": {"anomaly_count": 4, "by_kind": {"context_token_spike": 1, "infinite_tool_loop": 2, "retry_storm": 1}, "by_severity": {"high": 4}, "anomalies": [{"kind": "infinite_tool_loop", "severity": "high", "message": "tool span 'fetch_docs' repeated 5 times under parent ls-root", "span_ids": ["ls-loop-1", "ls-loop-2", "ls-loop-3", "ls-loop-4", "ls-loop-5"], "evidence": {"name": "fetch_docs", "span_kind": "tool", "parent_span_id": "ls-root", "repeat_count": 5, "threshold": 4}}, {"kind": "infinite_tool_loop", "severity": "high", "message": "tool span 'external_api_call' repeated 4 times under parent ls-root", "span_ids": ["ls-retry-1", "ls-retry-2", "ls-retry-3", "ls-retry-4"], "evidence": {"name": "external_api_call", "span_kind": "tool", "parent_span_id": "ls-root", "repeat_count": 4, "threshold": 4}}, {"kind": "retry_storm", "severity": "high", "message": "Retry storm: 4 failed 'external_api_call' spans within 60000 ms", "span_ids": ["ls-retry-1", "ls-retry-2", "ls-retry-3", "ls-retry-4"], "evidence": {"name": "external_api_call", "error_count": 4, "error_types": ["HTTP429"]}}, {"kind": "context_token_spike", "severity": "high", "message": "Context token spike on 'planner.chat': 19200 prompt tokens (11.8x median 1625)", "span_ids": ["ls-llm-spike"], "evidence": {"prompt_tokens": 19200, "median_prompt_tokens": 1625.0, "spike_ratio": 11.82}}]}, "rows": [{"span_id": "ls-root", "parent_span_id": null, "name": "research_agent.run", "kind": "subagent", "depth": 0, "rel_start_ms": 0.0, "duration_ms": 8900.0, "self_time_ms": 1320.0, "left_pct": 0.0, "width_pct": 100.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "rate_limit", "error_type": "LoopExceededError", "error_message": "Aborted after repeated tool calls and 429 retries", "agent_id": "research_agent", "model": null, "is_critical_path": true, "attributes": {}}, {"span_id": "ls-llm-1", "parent_span_id": "ls-root", "name": "planner.chat", "kind": "llm", "depth": 1, "rel_start_ms": 50.0, "duration_ms": 470.0, "self_time_ms": 470.0, "left_pct": 0.562, "width_pct": 5.281, "prompt_tokens": 1400, "completion_tokens": 180, "total_tokens": 1580, "cost_usd": 0.0044, "status": "ok", "failure_category": null, "error_type": null, "error_message": null, "agent_id": "research_agent", "model": "gemini-2.5-pro", "is_critical_path": true, "attributes": {}}, {"span_id": "ls-loop-1", "parent_span_id": "ls-root", "name": "fetch_docs", "kind": "tool", "depth": 1, "rel_start_ms": 550.0, "duration_ms": 380.0, "self_time_ms": 380.0, "left_pct": 6.18, "width_pct": 4.27, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "ok", "failure_category": null, "error_type": null, "error_message": null, "agent_id": "research_agent", "model": null, "is_critical_path": true, "attributes": {"url": "https://docs.example.invalid/api", "attempt": 1}}, {"span_id": "ls-loop-2", "parent_span_id": "ls-root", "name": "fetch_docs", "kind": "tool", "depth": 1, "rel_start_ms": 970.0, "duration_ms": 380.0, "self_time_ms": 380.0, "left_pct": 10.899, "width_pct": 4.27, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "ok", "failure_category": null, "error_type": null, "error_message": null, "agent_id": "research_agent", "model": null, "is_critical_path": true, "attributes": {"url": "https://docs.example.invalid/api", "attempt": 2}}, {"span_id": "ls-loop-3", "parent_span_id": "ls-root", "name": "fetch_docs", "kind": "tool", "depth": 1, "rel_start_ms": 1390.0, "duration_ms": 380.0, "self_time_ms": 380.0, "left_pct": 15.618, "width_pct": 4.27, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "ok", "failure_category": null, "error_type": null, "error_message": null, "agent_id": "research_agent", "model": null, "is_critical_path": true, "attributes": {"url": "https://docs.example.invalid/api", "attempt": 3}}, {"span_id": "ls-loop-4", "parent_span_id": "ls-root", "name": "fetch_docs", "kind": "tool", "depth": 1, "rel_start_ms": 1810.0, "duration_ms": 380.0, "self_time_ms": 380.0, "left_pct": 20.337, "width_pct": 4.27, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "ok", "failure_category": null, "error_type": null, "error_message": null, "agent_id": "research_agent", "model": null, "is_critical_path": true, "attributes": {"url": "https://docs.example.invalid/api", "attempt": 4}}, {"span_id": "ls-loop-5", "parent_span_id": "ls-root", "name": "fetch_docs", "kind": "tool", "depth": 1, "rel_start_ms": 2230.0, "duration_ms": 380.0, "self_time_ms": 380.0, "left_pct": 25.056, "width_pct": 4.27, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "ok", "failure_category": null, "error_type": null, "error_message": null, "agent_id": "research_agent", "model": null, "is_critical_path": true, "attributes": {"url": "https://docs.example.invalid/api", "attempt": 5}}, {"span_id": "ls-retry-1", "parent_span_id": "ls-root", "name": "external_api_call", "kind": "tool", "depth": 1, "rel_start_ms": 2800.0, "duration_ms": 510.0, "self_time_ms": 510.0, "left_pct": 31.461, "width_pct": 5.73, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "rate_limit", "error_type": "HTTP429", "error_message": "429 Too Many Requests: rate limit exceeded", "agent_id": "research_agent", "model": null, "is_critical_path": true, "attributes": {}}, {"span_id": "ls-retry-2", "parent_span_id": "ls-root", "name": "external_api_call", "kind": "tool", "depth": 1, "rel_start_ms": 3450.0, "duration_ms": 510.0, "self_time_ms": 510.0, "left_pct": 38.764, "width_pct": 5.73, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "rate_limit", "error_type": "HTTP429", "error_message": "429 Too Many Requests: rate limit exceeded", "agent_id": "research_agent", "model": null, "is_critical_path": true, "attributes": {}}, {"span_id": "ls-retry-3", "parent_span_id": "ls-root", "name": "external_api_call", "kind": "tool", "depth": 1, "rel_start_ms": 4100.0, "duration_ms": 510.0, "self_time_ms": 510.0, "left_pct": 46.067, "width_pct": 5.73, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "rate_limit", "error_type": "HTTP429", "error_message": "429 Too Many Requests: rate limit exceeded", "agent_id": "research_agent", "model": null, "is_critical_path": true, "attributes": {}}, {"span_id": "ls-retry-4", "parent_span_id": "ls-root", "name": "external_api_call", "kind": "tool", "depth": 1, "rel_start_ms": 4750.0, "duration_ms": 510.0, "self_time_ms": 510.0, "left_pct": 53.371, "width_pct": 5.73, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "rate_limit", "error_type": "HTTP429", "error_message": "429 Too Many Requests: rate limit exceeded", "agent_id": "research_agent", "model": null, "is_critical_path": true, "attributes": {}}, {"span_id": "ls-llm-2", "parent_span_id": "ls-root", "name": "planner.chat", "kind": "llm", "depth": 1, "rel_start_ms": 5600.0, "duration_ms": 650.0, "self_time_ms": 650.0, "left_pct": 62.921, "width_pct": 7.303, "prompt_tokens": 1850, "completion_tokens": 210, "total_tokens": 2060, "cost_usd": 0.0056, "status": "ok", "failure_category": null, "error_type": null, "error_message": null, "agent_id": "research_agent", "model": "gemini-2.5-pro", "is_critical_path": true, "attributes": {}}, {"span_id": "ls-llm-spike", "parent_span_id": "ls-root", "name": "planner.chat", "kind": "llm", "depth": 1, "rel_start_ms": 6300.0, "duration_ms": 2520.0, "self_time_ms": 2520.0, "left_pct": 70.787, "width_pct": 28.315, "prompt_tokens": 19200, "completion_tokens": 920, "total_tokens": 20120, "cost_usd": 0.054, "status": "ok", "failure_category": null, "error_type": null, "error_message": null, "agent_id": "research_agent", "model": "gemini-2.5-pro", "is_critical_path": true, "attributes": {}}]};
+const a = DATA.analysis;
+document.getElementById("traceMeta").textContent =
+  `Trace: ${a.trace_id} • ${a.span_count} spans • Roots: ${(a.root_span_ids || []).join(", ") || "none"}`;
+
+const kpis = [
+  ["Wall Time", `${a.total_wall_time_ms.toFixed(1)} ms`],
+  ["Critical Path", `${a.critical_path.critical_path_ms.toFixed(1)} ms (${(a.critical_path.critical_path_ratio * 100).toFixed(0)}%)`],
+  ["Total Tokens", a.total_tokens.toLocaleString()],
+  ["Total Cost", `$${a.total_cost_usd.toFixed(4)}`],
+  ["Errors", `${a.error_count} (${(a.error_rate * 100).toFixed(1)}%)`],
+  ["Anomalies", DATA.anomalies.anomaly_count]
+];
+function el(tag, attrs, children) {
+  const node = document.createElement(tag);
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "className") node.className = v;
+      else if (k === "textContent") node.textContent = v;
+      else node.setAttribute(k, v);
+    }
+  }
+  if (children) {
+    for (const ch of children) {
+      if (typeof ch === "string") node.appendChild(document.createTextNode(ch));
+      else if (ch) node.appendChild(ch);
+    }
+  }
+  return node;
+}
+
+document.getElementById("kpis").replaceChildren(...kpis.map(([l, v]) =>
+  el("div", { className: "kpi" }, [
+    el("div", { className: "label", textContent: l }),
+    el("div", { className: "val", textContent: String(v) })
+  ])
+));
+
+let kindFilter = "all", errOnly = false, critOnly = false, query = "", selectedId = null;
+
+function renderRows() {
+  const container = document.getElementById("wfRows");
+  const filtered = DATA.rows.filter(r => {
+    if (kindFilter !== "all" && r.kind !== kindFilter) return false;
+    if (errOnly && r.status !== "error") return false;
+    if (critOnly && !r.is_critical_path) return false;
+    if (query) {
+      const hay = `${r.name} ${r.agent_id || ""} ${r.model || ""}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+  if (!filtered.length) {
+    container.replaceChildren(el("div", { className: "pad", style: "color:var(--muted)", textContent: "No spans match current filters." }));
+    return;
+  }
+  const rowNodes = filtered.map(r => {
+    const indent = r.depth * 14;
+    const barCls = `bar ${r.kind} ${r.status === "error" ? "error" : ""} ${r.is_critical_path ? "crit" : ""}`;
+    const selCls = r.span_id === selectedId ? "selected" : "";
+    const row = el("div", { className: `wf-row ${selCls}`, "data-id": r.span_id, tabindex: "0" }, [
+      el("div", { className: "name-cell", style: `padding-left:${indent}px`, title: r.name }, [
+        el("span", { className: `badge kind-${r.kind}`, textContent: r.kind }),
+        el("span", { textContent: r.name })
+      ]),
+      el("div", { className: "bar-track" }, [
+        el("div", { className: barCls, style: `left:${r.left_pct}%;width:${r.width_pct}%` })
+      ]),
+      el("div", { className: "num", textContent: `${r.duration_ms.toFixed(1)} ms` }),
+      el("div", { className: "num", textContent: `$${r.cost_usd.toFixed(4)}` })
+    ]);
+    const selectRow = () => {
+      selectedId = r.span_id;
+      renderRows();
+      renderInspector(r);
+    };
+    row.addEventListener("click", selectRow);
+    row.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectRow(); }
+    });
+    return row;
+  });
+  container.replaceChildren(...rowNodes);
+}
+
+function renderInspector(r) {
+  const insp = document.getElementById("inspector");
+  if (!r) return;
+  const pairs = [
+    ["span_id", r.span_id],
+    ["parent_span_id", r.parent_span_id || "—"],
+    ["kind / status", `${r.kind} / ${r.status}`],
+    ["critical_path", r.is_critical_path ? "yes" : "no"],
+    ["duration / self", `${r.duration_ms} ms / ${r.self_time_ms} ms`],
+    ["tokens (in/out)", `${r.prompt_tokens} / ${r.completion_tokens}`],
+    ["cost_usd", `$${r.cost_usd.toFixed(6)}`],
+    ["agent / model", `${r.agent_id || "—"} / ${r.model || "—"}`],
+    ["failure_category", r.failure_category || "—"],
+    ["error_message", r.error_message || "—"]
+  ];
+  const kv = el("div", { className: "kv" });
+  for (const [k, v] of pairs) {
+    kv.appendChild(el("div", { className: "k", textContent: k }));
+    kv.appendChild(el("div", { className: "v", textContent: String(v) }));
+  }
+  const children = [kv];
+  if (Object.keys(r.attributes || {}).length) {
+    children.push(el("pre", { textContent: JSON.stringify(r.attributes, null, 2) }));
+  }
+  insp.replaceChildren(...children);
+}
+
+function renderAnomalies() {
+  const panel = document.getElementById("anomaliesPanel");
+  const list = DATA.anomalies.anomalies || [];
+  const tax = Object.entries(a.failure_taxonomy || {})
+    .map(([k, v]) => `${k}: ${v}`).join(" • ");
+  const children = [];
+  if (tax) {
+    children.push(el("div", { style: "margin-bottom:10px;font-size:12px;color:var(--muted)", textContent: `Taxonomy: ${tax}` }));
+  }
+  if (!list.length) {
+    children.push(el("div", { style: "color:var(--tool);font-size:12px;", textContent: "No anomalies detected." }));
+  } else {
+    for (const x of list) {
+      children.push(el("div", { className: `anom-item ${x.severity}` }, [
+        el("strong", { textContent: `[${x.severity.toUpperCase()}] ${x.kind}` }),
+        el("br"),
+        document.createTextNode(x.message)
+      ]));
+    }
+  }
+  panel.replaceChildren(...children);
+}
+
+document.querySelectorAll("[data-kind]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("[data-kind]").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    kindFilter = btn.dataset.kind;
+    renderRows();
+  });
+});
+document.getElementById("errToggle").addEventListener("click", e => {
+  errOnly = !errOnly; e.target.classList.toggle("active", errOnly); renderRows();
+});
+document.getElementById("critToggle").addEventListener("click", e => {
+  critOnly = !critOnly; e.target.classList.toggle("active", critOnly); renderRows();
+});
+const searchBox = document.getElementById("searchBox");
+searchBox.addEventListener("input", e => {
+  query = e.target.value.trim().toLowerCase(); renderRows();
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "/" && document.activeElement !== searchBox && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) {
+    e.preventDefault();
+    searchBox.focus();
+  } else if (e.key === "Escape") {
+    if (searchBox.value) {
+      searchBox.value = "";
+      query = "";
+      renderRows();
+    }
+    if (document.activeElement === searchBox) searchBox.blur();
+  }
+});
+
+renderRows();
+renderAnomalies();
+if (DATA.rows.length) { selectedId = DATA.rows[0].span_id; renderRows(); renderInspector(DATA.rows[0]); }
+</script>
+</body>
+</html>

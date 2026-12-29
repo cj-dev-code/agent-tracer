@@ -1,0 +1,26 @@
+name: Agent-Tracer OTel Trace Audit
+on:
+  pull_request:
+    paths: ["traces/**", "agents/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  trace-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Analyze Exported OTel JSONL Traces
+        run: |
+          uvx --from git+https://github.com/cj-dev-code/agent-tracer agent-tracer analyze \
+            --input traces/latest_agent_traces.jsonl --json
+          uvx --from git+https://github.com/cj-dev-code/agent-tracer agent-tracer waterfall \
+            --input traces/latest_agent_traces.jsonl --output waterfall.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-waterfall-report
+          path: waterfall.html

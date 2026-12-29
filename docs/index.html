@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-mIM5Mi8FMHQkBMiFrniG5yMxc0TfbNbDXyJ3EtV61lQ='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'" />
+<title>Agent Trace Demo (loop_storm)</title>
+<style>
+  :root {
+    --bg: #FFFCF0;
+    --panel: #F6F4EA;
+    --panel-alt: #EDE9DA;
+    --border: #D6D0BE;
+    --text: #1A1A18;
+    --muted: #5C584D;
+    --llm: #1D4ED8;
+    --tool: #15803D;
+    --subagent: #6D28D9;
+    --retrieval: #BE185D;
+    --error: #B91C1C;
+    --crit: #B45309;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 20px;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px; line-height: 1.45;
+    overflow-x: hidden;
+  }
+  h1, h2, h3 { margin: 0 0 10px 0; font-weight: 600; }
+  .header {
+    display: flex; flex-wrap: wrap; justify-content: space-between;
+    align-items: center; gap: 12px; margin-bottom: 18px;
+  }
+  .trace-id { color: var(--muted); font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
+  .kpis {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px; margin-bottom: 18px;
+  }
+  .kpi {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 14px; min-width: 0;
+  }
+  .kpi .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .kpi .val { font-size: 20px; font-weight: 700; margin-top: 4px; }
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 14px; margin-bottom: 16px;
+  }
+  .btn {
+    background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 14px; min-height: 44px; cursor: pointer; font-size: 12px;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .btn.active { border-color: var(--llm); background: var(--llm); color: #FFFCF0; font-weight: 600; }
+  input[type="search"] {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 12px; min-height: 44px;
+    min-width: 220px; flex: 1 1 220px; max-width: 100%;
+  }
+  .layout {
+    display: grid; grid-template-columns: 1fr 340px; gap: 16px;
+  }
+  @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; overflow: hidden; min-width: 0;
+  }
+  .wf-scroll { width: 100%; overflow-x: auto; }
+  .wf-head, .wf-row {
+    display: grid; grid-template-columns: 240px 1fr 84px 76px;
+    align-items: center; gap: 10px; padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    min-width: 560px;
+  }
+  .wf-head {
+    background: var(--panel-alt); font-size: 11px; text-transform: uppercase;
+    color: var(--text); font-weight: 600; letter-spacing: 0.04em;
+  }
+  .wf-row { cursor: pointer; transition: background 0.12s; min-height: 44px; }
+  .wf-row:hover, .wf-row.selected { background: var(--panel-alt); }
+  .name-cell {
+    display: flex; align-items: center; gap: 6px; overflow: hidden;
+    white-space: nowrap; text-overflow: ellipsis;
+  }
+  .badge {
+    font-size: 10px; padding: 1px 6px; border-radius: 999px;
+    font-weight: 600; text-transform: uppercase; flex-shrink: 0;
+  }
+  .kind-llm { background: rgba(29,78,216,0.12); color: var(--llm); }
+  .kind-tool { background: rgba(21,128,61,0.12); color: var(--tool); }
+  .kind-subagent { background: rgba(109,40,217,0.12); color: var(--subagent); }
+  .kind-retrieval { background: rgba(190,24,93,0.12); color: var(--retrieval); }
+  .bar-track {
+    position: relative; height: 20px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 4px; overflow: hidden;
+  }
+  .bar {
+    position: absolute; top: 2px; height: 14px; border-radius: 3px;
+    min-width: 3px;
+  }
+  .bar.llm { background: var(--llm); }
+  .bar.tool { background: var(--tool); }
+  .bar.subagent { background: var(--subagent); }
+  .bar.retrieval { background: var(--retrieval); }
+  .bar.error { background: var(--error); }
+  .bar.crit { outline: 2px solid var(--crit); }
+  .num { text-align: right; font-family: ui-monospace, monospace; font-size: 12px; }
+  .sidebar { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .pad { padding: 14px; }
+  .kv { display: grid; grid-template-columns: 115px 1fr; gap: 6px 10px; font-size: 12px; }
+  .kv .k { color: var(--muted); }
+  .kv .v { font-family: ui-monospace, monospace; word-break: break-word; }
+  .anom-item {
+    background: var(--bg); border: 1px solid var(--border); border-left: 3px solid var(--error);
+    padding: 8px 10px; border-radius: 6px; margin-bottom: 8px; font-size: 12px;
+  }
+  .anom-item.medium { border-left-color: var(--crit); }
+  pre {
+    background: var(--bg); border: 1px solid var(--border); padding: 8px; border-radius: 6px;
+    overflow-x: auto; font-size: 11px; margin: 8px 0 0 0;
+  }
+  @media (max-width: 480px) {
+    html, body { padding: 12px; }
+    input[type="search"] { min-width: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1>Agent Trace Demo (loop_storm)</h1>
+      <div class="trace-id" id="traceMeta"></div>
+    </div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <div class="controls">
+    <button class="btn active" data-kind="all">All Kinds</button>
+    <button class="btn" data-kind="llm">LLM</button>
+    <button class="btn" data-kind="tool">Tool</button>
+    <button class="btn" data-kind="subagent">Subagent</button>
+    <button class="btn" data-kind="retrieval">Retrieval</button>
+    <button class="btn" id="errToggle">Errors Only</button>
+    <button class="btn" id="critToggle">Critical Path Only</button>
+    <input type="search" id="searchBox" aria-label="Filter spans" placeholder="Filter by span name or agent... (press /)" />
+  </div>
+  <div class="layout">
+    <div class="card">
+      <div class="wf-scroll">
+        <div class="wf-head">
+          <div>Span</div><div>Timeline</div><div class="num">Duration</div><div class="num">Cost</div>
+        </div>
+        <div id="wfRows"></div>
+      </div>
+    </div>
+    <div class="sidebar">
+      <div class="card pad">
+        <h3>Span Inspector</h3>
+        <div id="inspector" style="color: var(--muted); font-size: 12px;">Click a span row to inspect attributes, tokens, and errors.</div>
+      </div>
+      <div class="card pad">
+        <h3>Anomalies &amp; Taxonomy</h3>
+        <div id="anomaliesPanel"></div>
+      </div>
+    </div>
+  </div>
+<script>
+const DATA = {"analysis": {"trace_id": "tr_bfcm_01", "span_count": 11, "root_span_ids": ["sp_01"], "orphan_span_ids": [], "total_wall_time_ms": 2480.0, "critical_path": {"total_wall_time_ms": 2480.0, "critical_path_ms": 2480.0, "critical_path_span_ids": ["sp_01", "sp_11", "sp_10", "sp_09", "sp_08", "sp_07", "sp_06", "sp_05", "sp_04", "sp_03", "sp_02"], "critical_path_ratio": 1.0}, "total_prompt_tokens": 5720, "total_completion_tokens": 535, "total_tokens": 6255, "total_cost_usd": 0.0099, "error_count": 5, "error_rate": 0.4545, "failure_taxonomy": {"rate_limit": 2, "timeout": 3}, "by_kind": {"llm": {"kind": "llm", "span_count": 2, "total_duration_ms": 1275.0, "avg_duration_ms": 637.5, "prompt_tokens": 4490, "completion_tokens": 355, "total_tokens": 4845, "cost_usd": 0.0055, "error_count": 0}, "retrieval": {"kind": "retrieval", "span_count": 1, "total_duration_ms": 34.0, "avg_duration_ms": 34.0, "prompt_tokens": 310, "completion_tokens": 0, "total_tokens": 310, "cost_usd": 0.0002, "error_count": 0}, "subagent": {"kind": "subagent", "span_count": 1, "total_duration_ms": 2480.0, "avg_duration_ms": 2480.0, "prompt_tokens": 920, "completion_tokens": 180, "total_tokens": 1100, "cost_usd": 0.0042, "error_count": 1}, "tool": {"kind": "tool", "span_count": 7, "total_duration_ms": 1086.0, "avg_duration_ms": 155.143, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "error_count": 4}}, "by_agent": {"unassigned": {"agent_id": "unassigned", "span_count": 11, "total_duration_ms": 4875.0, "prompt_tokens": 5720, "completion_tokens": 535, "total_tokens": 6255, "cost_usd": 0.0099, "error_count": 5}}, "steps": [{"span_id": "sp_01", "parent_span_id": null, "name": "agent_turn_root", "kind": "subagent", "agent_id": null, "duration_ms": 2480.0, "self_time_ms": 85.0, "prompt_tokens": 920, "completion_tokens": 180, "total_tokens": 1100, "cost_usd": 0.0042, "status": "error", "failure_category": "timeout", "is_critical_path": true}, {"span_id": "sp_02", "parent_span_id": "sp_01", "name": "pii_vault_redact", "kind": "tool", "agent_id": null, "duration_ms": 3.0, "self_time_ms": 3.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "ok", "failure_category": null, "is_critical_path": true}, {"span_id": "sp_03", "parent_span_id": "sp_01", "name": "injection_prefilter", "kind": "tool", "agent_id": null, "duration_ms": 2.0, "self_time_ms": 2.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "ok", "failure_category": null, "is_critical_path": true}, {"span_id": "sp_04", "parent_span_id": "sp_01", "name": "policy_hybrid_rrf", "kind": "retrieval", "agent_id": null, "duration_ms": 34.0, "self_time_ms": 34.0, "prompt_tokens": 310, "completion_tokens": 0, "total_tokens": 310, "cost_usd": 0.0002, "status": "ok", "failure_category": null, "is_critical_path": true}, {"span_id": "sp_05", "parent_span_id": "sp_01", "name": "cdp_profile_lookup_try1", "kind": "tool", "agent_id": null, "duration_ms": 156.0, "self_time_ms": 156.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "timeout", "is_critical_path": true}, {"span_id": "sp_06", "parent_span_id": "sp_01", "name": "cdp_profile_lookup_try2", "kind": "tool", "agent_id": null, "duration_ms": 157.0, "self_time_ms": 157.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "timeout", "is_critical_path": true}, {"span_id": "sp_07", "parent_span_id": "sp_01", "name": "planner_llm_call_1", "kind": "llm", "agent_id": null, "duration_ms": 755.0, "self_time_ms": 755.0, "prompt_tokens": 1850, "completion_tokens": 145, "total_tokens": 1995, "cost_usd": 0.0021, "status": "ok", "failure_category": null, "is_critical_path": true}, {"span_id": "sp_08", "parent_span_id": "sp_01", "name": "order_api_lookup_1", "kind": "tool", "agent_id": null, "duration_ms": 268.0, "self_time_ms": 268.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "rate_limit", "is_critical_path": true}, {"span_id": "sp_09", "parent_span_id": "sp_01", "name": "order_api_lookup_2", "kind": "tool", "agent_id": null, "duration_ms": 270.0, "self_time_ms": 270.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "rate_limit", "is_critical_path": true}, {"span_id": "sp_10", "parent_span_id": "sp_01", "name": "order_api_lookup_3", "kind": "tool", "agent_id": null, "duration_ms": 230.0, "self_time_ms": 230.0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "ok", "failure_category": null, "is_critical_path": true}, {"span_id": "sp_11", "parent_span_id": "sp_01", "name": "hitl_handoff_summary", "kind": "llm", "agent_id": null, "duration_ms": 520.0, "self_time_ms": 520.0, "prompt_tokens": 2640, "completion_tokens": 210, "total_tokens": 2850, "cost_usd": 0.0034, "status": "ok", "failure_category": null, "is_critical_path": true}]}, "anomalies": {"anomaly_count": 0, "by_kind": {}, "by_severity": {}, "anomalies": []}, "rows": [{"span_id": "sp_01", "parent_span_id": null, "name": "agent_turn_root", "kind": "subagent", "depth": 0, "rel_start_ms": 0.0, "duration_ms": 2480.0, "self_time_ms": 85.0, "left_pct": 0.0, "width_pct": 100.0, "prompt_tokens": 920, "completion_tokens": 180, "total_tokens": 1100, "cost_usd": 0.0042, "status": "error", "failure_category": "timeout", "error_type": "timeout", "error_message": "CDP profile lookup exceeded 150ms SLA; escalated to HITL", "agent_id": null, "model": null, "is_critical_path": true, "attributes": {}}, {"span_id": "sp_02", "parent_span_id": "sp_01", "name": "pii_vault_redact", "kind": "tool", "depth": 1, "rel_start_ms": 2.0, "duration_ms": 3.0, "self_time_ms": 3.0, "left_pct": 0.081, "width_pct": 0.8, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "ok", "failure_category": null, "error_type": null, "error_message": null, "agent_id": null, "model": null, "is_critical_path": true, "attributes": {}}, {"span_id": "sp_03", "parent_span_id": "sp_01", "name": "injection_prefilter", "kind": "tool", "depth": 1, "rel_start_ms": 5.0, "duration_ms": 2.0, "self_time_ms": 2.0, "left_pct": 0.202, "width_pct": 0.8, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "ok", "failure_category": null, "error_type": null, "error_message": null, "agent_id": null, "model": null, "is_critical_path": true, "attributes": {}}, {"span_id": "sp_04", "parent_span_id": "sp_01", "name": "policy_hybrid_rrf", "kind": "retrieval", "depth": 1, "rel_start_ms": 8.0, "duration_ms": 34.0, "self_time_ms": 34.0, "left_pct": 0.323, "width_pct": 1.371, "prompt_tokens": 310, "completion_tokens": 0, "total_tokens": 310, "cost_usd": 0.0002, "status": "ok", "failure_category": null, "error_type": null, "error_message": null, "agent_id": null, "model": null, "is_critical_path": true, "attributes": {}}, {"span_id": "sp_05", "parent_span_id": "sp_01", "name": "cdp_profile_lookup_try1", "kind": "tool", "depth": 1, "rel_start_ms": 42.0, "duration_ms": 156.0, "self_time_ms": 156.0, "left_pct": 1.694, "width_pct": 6.29, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "timeout", "error_type": "timeout", "error_message": "150ms SLA exceeded", "agent_id": null, "model": null, "is_critical_path": true, "attributes": {}}, {"span_id": "sp_06", "parent_span_id": "sp_01", "name": "cdp_profile_lookup_try2", "kind": "tool", "depth": 1, "rel_start_ms": 205.0, "duration_ms": 157.0, "self_time_ms": 157.0, "left_pct": 8.266, "width_pct": 6.331, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "timeout", "error_type": "timeout", "error_message": "150ms SLA exceeded", "agent_id": null, "model": null, "is_critical_path": true, "attributes": {}}, {"span_id": "sp_07", "parent_span_id": "sp_01", "name": "planner_llm_call_1", "kind": "llm", "depth": 1, "rel_start_ms": 365.0, "duration_ms": 755.0, "self_time_ms": 755.0, "left_pct": 14.718, "width_pct": 30.444, "prompt_tokens": 1850, "completion_tokens": 145, "total_tokens": 1995, "cost_usd": 0.0021, "status": "ok", "failure_category": null, "error_type": null, "error_message": null, "agent_id": null, "model": null, "is_critical_path": true, "attributes": {}}, {"span_id": "sp_08", "parent_span_id": "sp_01", "name": "order_api_lookup_1", "kind": "tool", "depth": 1, "rel_start_ms": 1122.0, "duration_ms": 268.0, "self_time_ms": 268.0, "left_pct": 45.242, "width_pct": 10.806, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "rate_limit", "error_type": "rate_limit", "error_message": "HTTP 429 from storefront API", "agent_id": null, "model": null, "is_critical_path": true, "attributes": {}}, {"span_id": "sp_09", "parent_span_id": "sp_01", "name": "order_api_lookup_2", "kind": "tool", "depth": 1, "rel_start_ms": 1410.0, "duration_ms": 270.0, "self_time_ms": 270.0, "left_pct": 56.855, "width_pct": 10.887, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "error", "failure_category": "rate_limit", "error_type": "rate_limit", "error_message": "HTTP 429 from storefront API", "agent_id": null, "model": null, "is_critical_path": true, "attributes": {}}, {"span_id": "sp_10", "parent_span_id": "sp_01", "name": "order_api_lookup_3", "kind": "tool", "depth": 1, "rel_start_ms": 1720.0, "duration_ms": 230.0, "self_time_ms": 230.0, "left_pct": 69.355, "width_pct": 9.274, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "status": "ok", "failure_category": null, "error_type": null, "error_message": null, "agent_id": null, "model": null, "is_critical_path": true, "attributes": {}}, {"span_id": "sp_11", "parent_span_id": "sp_01", "name": "hitl_handoff_summary", "kind": "llm", "depth": 1, "rel_start_ms": 1955.0, "duration_ms": 520.0, "self_time_ms": 520.0, "left_pct": 78.831, "width_pct": 20.968, "prompt_tokens": 2640, "completion_tokens": 210, "total_tokens": 2850, "cost_usd": 0.0034, "status": "ok", "failure_category": null, "error_type": null, "error_message": null, "agent_id": null, "model": null, "is_critical_path": true, "attributes": {}}]};
+const a = DATA.analysis;
+document.getElementById("traceMeta").textContent =
+  `Trace: ${a.trace_id} • ${a.span_count} spans • Roots: ${(a.root_span_ids || []).join(", ") || "none"}`;
+
+const kpis = [
+  ["Wall Time", `${a.total_wall_time_ms.toFixed(1)} ms`],
+  ["Critical Path", `${a.critical_path.critical_path_ms.toFixed(1)} ms (${(a.critical_path.critical_path_ratio * 100).toFixed(0)}%)`],
+  ["Total Tokens", a.total_tokens.toLocaleString()],
+  ["Total Cost", `$${a.total_cost_usd.toFixed(4)}`],
+  ["Errors", `${a.error_count} (${(a.error_rate * 100).toFixed(1)}%)`],
+  ["Anomalies", DATA.anomalies.anomaly_count]
+];
+function el(tag, attrs, children) {
+  const node = document.createElement(tag);
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "className") node.className = v;
+      else if (k === "textContent") node.textContent = v;
+      else node.setAttribute(k, v);
+    }
+  }
+  if (children) {
+    for (const ch of children) {
+      if (typeof ch === "string") node.appendChild(document.createTextNode(ch));
+      else if (ch) node.appendChild(ch);
+    }
+  }
+  return node;
+}
+
+document.getElementById("kpis").replaceChildren(...kpis.map(([l, v]) =>
+  el("div", { className: "kpi" }, [
+    el("div", { className: "label", textContent: l }),
+    el("div", { className: "val", textContent: String(v) })
+  ])
+));
+
+let kindFilter = "all", errOnly = false, critOnly = false, query = "", selectedId = null;
+
+function renderRows() {
+  const container = document.getElementById("wfRows");
+  const filtered = DATA.rows.filter(r => {
+    if (kindFilter !== "all" && r.kind !== kindFilter) return false;
+    if (errOnly && r.status !== "error") return false;
+    if (critOnly && !r.is_critical_path) return false;
+    if (query) {
+      const hay = `${r.name} ${r.agent_id || ""} ${r.model || ""}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+  if (!filtered.length) {
+    container.replaceChildren(el("div", { className: "pad", style: "color:var(--muted)", textContent: "No spans match current filters." }));
+    return;
+  }
+  const rowNodes = filtered.map(r => {
+    const indent = r.depth * 14;
+    const barCls = `bar ${r.kind} ${r.status === "error" ? "error" : ""} ${r.is_critical_path ? "crit" : ""}`;
+    const selCls = r.span_id === selectedId ? "selected" : "";
+    const row = el("div", { className: `wf-row ${selCls}`, "data-id": r.span_id, tabindex: "0" }, [
+      el("div", { className: "name-cell", style: `padding-left:${indent}px`, title: r.name }, [
+        el("span", { className: `badge kind-${r.kind}`, textContent: r.kind }),
+        el("span", { textContent: r.name })
+      ]),
+      el("div", { className: "bar-track" }, [
+        el("div", { className: barCls, style: `left:${r.left_pct}%;width:${r.width_pct}%` })
+      ]),
+      el("div", { className: "num", textContent: `${r.duration_ms.toFixed(1)} ms` }),
+      el("div", { className: "num", textContent: `$${r.cost_usd.toFixed(4)}` })
+    ]);
+    const selectRow = () => {
+      selectedId = r.span_id;
+      renderRows();
+      renderInspector(r);
+    };
+    row.addEventListener("click", selectRow);
+    row.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectRow(); }
+    });
+    return row;
+  });
+  container.replaceChildren(...rowNodes);
+}
+
+function renderInspector(r) {
+  const insp = document.getElementById("inspector");
+  if (!r) return;
+  const pairs = [
+    ["span_id", r.span_id],
+    ["parent_span_id", r.parent_span_id || "—"],
+    ["kind / status", `${r.kind} / ${r.status}`],
+    ["critical_path", r.is_critical_path ? "yes" : "no"],
+    ["duration / self", `${r.duration_ms} ms / ${r.self_time_ms} ms`],
+    ["tokens (in/out)", `${r.prompt_tokens} / ${r.completion_tokens}`],
+    ["cost_usd", `$${r.cost_usd.toFixed(6)}`],
+    ["agent / model", `${r.agent_id || "—"} / ${r.model || "—"}`],
+    ["failure_category", r.failure_category || "—"],
+    ["error_message", r.error_message || "—"]
+  ];
+  const kv = el("div", { className: "kv" });
+  for (const [k, v] of pairs) {
+    kv.appendChild(el("div", { className: "k", textContent: k }));
+    kv.appendChild(el("div", { className: "v", textContent: String(v) }));
+  }
+  const children = [kv];
+  if (Object.keys(r.attributes || {}).length) {
+    children.push(el("pre", { textContent: JSON.stringify(r.attributes, null, 2) }));
+  }
+  insp.replaceChildren(...children);
+}
+
+function renderAnomalies() {
+  const panel = document.getElementById("anomaliesPanel");
+  const list = DATA.anomalies.anomalies || [];
+  const tax = Object.entries(a.failure_taxonomy || {})
+    .map(([k, v]) => `${k}: ${v}`).join(" • ");
+  const children = [];
+  if (tax) {
+    children.push(el("div", { style: "margin-bottom:10px;font-size:12px;color:var(--muted)", textContent: `Taxonomy: ${tax}` }));
+  }
+  if (!list.length) {
+    children.push(el("div", { style: "color:var(--tool);font-size:12px;", textContent: "No anomalies detected." }));
+  } else {
+    for (const x of list) {
+      children.push(el("div", { className: `anom-item ${x.severity}` }, [
+        el("strong", { textContent: `[${x.severity.toUpperCase()}] ${x.kind}` }),
+        el("br"),
+        document.createTextNode(x.message)
+      ]));
+    }
+  }
+  panel.replaceChildren(...children);
+}
+
+document.querySelectorAll("[data-kind]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("[data-kind]").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    kindFilter = btn.dataset.kind;
+    renderRows();
+  });
+});
+document.getElementById("errToggle").addEventListener("click", e => {
+  errOnly = !errOnly; e.target.classList.toggle("active", errOnly); renderRows();
+});
+document.getElementById("critToggle").addEventListener("click", e => {
+  critOnly = !critOnly; e.target.classList.toggle("active", critOnly); renderRows();
+});
+const searchBox = document.getElementById("searchBox");
+searchBox.addEventListener("input", e => {
+  query = e.target.value.trim().toLowerCase(); renderRows();
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "/" && document.activeElement !== searchBox && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) {
+    e.preventDefault();
+    searchBox.focus();
+  } else if (e.key === "Escape") {
+    if (searchBox.value) {
+      searchBox.value = "";
+      query = "";
+      renderRows();
+    }
+    if (document.activeElement === searchBox) searchBox.blur();
+  }
+});
+
+renderRows();
+renderAnomalies();
+if (DATA.rows.length) { selectedId = DATA.rows[0].span_id; renderRows(); renderInspector(DATA.rows[0]); }
+</script>
+</body>
+</html>
